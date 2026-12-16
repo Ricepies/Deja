@@ -20,13 +20,8 @@ public struct MainView: View {
                 .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 340)
         } detail: {
             VStack(spacing: 0) {
-                // PDF2DjVu Conversion Status Bar (Floating Liquid Glass Banner)
-                if viewModel.isPDFConverting && !viewModel.isPDFConversionMinimized {
-                    PDFConversionTopStatusBar(viewModel: viewModel)
-                        .padding(.horizontal, 16)
-                        .padding(.top, 10)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
+                // PDF2DjVu Conversion Status Bar (Isolated from MainView so progress never jitters the canvas)
+                PDFConversionTopBannerHost(viewModel: viewModel, exportState: viewModel.exportState)
 
                 // Expandable Page Note Taking Drawer (Floating Liquid Glass Card)
                 if viewModel.isNoteTakingActive {
@@ -87,8 +82,6 @@ public struct MainView: View {
                 }
             }
             .animation(.easeInOut(duration: 0.2), value: viewModel.isNoteTakingActive)
-            .animation(.easeInOut(duration: 0.2), value: viewModel.isPDFConverting)
-            .animation(.easeInOut(duration: 0.2), value: viewModel.isPDFConversionMinimized)
             .animation(.easeInOut(duration: 0.18), value: viewModel.isSearchPopupVisible)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -118,7 +111,7 @@ public struct MainView: View {
             SettingsView(viewModel: viewModel)
         }
         .sheet(isPresented: $viewModel.isExportModalPresented) {
-            DocumentConversionSheet(viewModel: viewModel)
+            DocumentConversionSheet(viewModel: viewModel, exportState: viewModel.exportState)
         }
         .onDrop(of: [.fileURL], isTargeted: $isTargetedForDrop) { providers in
             guard let provider = providers.first else { return false }
@@ -251,22 +244,40 @@ public struct MainView: View {
     }
 }
 
+// MARK: - Isolated Top Status Banner Host (Prevents MainView/Canvas Re-renders During Export)
+struct PDFConversionTopBannerHost: View {
+    @ObservedObject var viewModel: AppViewModel
+    @ObservedObject var exportState: ExportProgressState
+
+    var body: some View {
+        if exportState.isPDFConverting && !exportState.isPDFConversionMinimized {
+            PDFConversionTopStatusBar(viewModel: viewModel, exportState: exportState)
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .animation(.easeInOut(duration: 0.2), value: exportState.isPDFConverting)
+                .animation(.easeInOut(duration: 0.2), value: exportState.isPDFConversionMinimized)
+        }
+    }
+}
+
 // MARK: - Floating Liquid Glass Status Bar for PDF2DjVu Conversion
 struct PDFConversionTopStatusBar: View {
     @ObservedObject var viewModel: AppViewModel
+    @ObservedObject var exportState: ExportProgressState
 
     var body: some View {
         HStack(spacing: 12) {
-            ProgressView(value: viewModel.exportProgress)
+            ProgressView(value: exportState.exportProgress)
                 .progressViewStyle(.linear)
                 .frame(maxWidth: 180)
 
-            Text(viewModel.exportStatusText)
+            Text(exportState.exportStatusText)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundColor(.primary)
                 .lineLimit(1)
 
-            Text("\(Int(viewModel.exportProgress * 100))%")
+            Text("\(Int(exportState.exportProgress * 100))%")
                 .font(.system(size: 13, weight: .bold))
                 .monospacedDigit()
                 .foregroundColor(.accentColor)
@@ -306,6 +317,7 @@ struct PDFConversionTopStatusBar: View {
 // MARK: - Non-Intrusive Floating Liquid Glass Background Task Pill
 struct PDFConversionMinimizedPill: View {
     @ObservedObject var viewModel: AppViewModel
+    @ObservedObject var exportState: ExportProgressState
 
     var body: some View {
         HStack(spacing: 10) {
@@ -313,7 +325,7 @@ struct PDFConversionMinimizedPill: View {
                 .scaleEffect(0.7)
                 .frame(width: 16, height: 16)
 
-            Text("\(viewModel.exportStatusText) (\(Int(viewModel.exportProgress * 100))%)")
+            Text("\(exportState.exportStatusText) (\(Int(exportState.exportProgress * 100))%)")
                 .font(.system(size: 12, weight: .semibold))
                 .monospacedDigit()
 
@@ -339,6 +351,7 @@ struct PDFConversionMinimizedPill: View {
 // MARK: - Refined & Compact Document Conversion Popup (Zero Overflow)
 struct DocumentConversionSheet: View {
     @ObservedObject var viewModel: AppViewModel
+    @ObservedObject var exportState: ExportProgressState
     @Environment(\.dismiss) var dismiss
 
     @State private var selectedFormat: ExportDocumentFormat = .pdf
@@ -376,12 +389,12 @@ struct DocumentConversionSheet: View {
 
             Divider()
 
-            if viewModel.isExporting {
+            if exportState.isExporting {
                 VStack(spacing: 14) {
-                    ProgressView(value: viewModel.exportProgress)
+                    ProgressView(value: exportState.exportProgress)
                         .progressViewStyle(.linear)
 
-                    Text(viewModel.exportStatusText)
+                    Text(exportState.exportStatusText)
                         .font(.system(size: 13, weight: .medium))
                         .foregroundColor(.secondary)
                 }
@@ -679,6 +692,43 @@ struct PageNoteTopDrawer: View {
     }
 }
 
+// MARK: - Isolated Floating Export Progress Pill
+struct ExportProgressHUDPill: View {
+    @ObservedObject var viewModel: AppViewModel
+    @ObservedObject var exportState: ExportProgressState
+
+    var body: some View {
+        if exportState.isExporting || (exportState.isPDFConverting && exportState.isPDFConversionMinimized) {
+            HStack(spacing: 10) {
+                ProgressView(value: exportState.exportProgress)
+                    .progressViewStyle(.linear)
+                    .frame(width: 130)
+
+                Text("\(exportState.exportStatusText) (\(Int(exportState.exportProgress * 100))%)")
+                    .font(.system(size: 11, weight: .semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+
+                Button(action: {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        viewModel.isExportModalPresented = true
+                    }
+                }) {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(.accentColor)
+                }
+                .buttonStyle(.plain)
+                .help("Expand Conversion Dialog")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .liquidGlass(in: Capsule(), interactive: true, tint: Color.accentColor.opacity(0.12))
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+}
+
 // MARK: - Floating Liquid Glass Canvas HUD Control Pill (Bottom-Center)
 struct CanvasFloatingHUD: View {
     @ObservedObject var viewModel: AppViewModel
@@ -686,35 +736,8 @@ struct CanvasFloatingHUD: View {
     var body: some View {
         LiquidGlassContainer(spacing: 10) {
             VStack(spacing: 8) {
-                // Refined Non-Intrusive Export Progress Banner (Centered Above HUD)
-                if viewModel.isExporting || (viewModel.isPDFConverting && viewModel.isPDFConversionMinimized) {
-                    HStack(spacing: 10) {
-                        ProgressView(value: viewModel.exportProgress)
-                            .progressViewStyle(.linear)
-                            .frame(width: 130)
-
-                        Text("\(viewModel.exportStatusText) (\(Int(viewModel.exportProgress * 100))%)")
-                            .font(.system(size: 11, weight: .semibold))
-                            .monospacedDigit()
-                            .lineLimit(1)
-
-                        Button(action: {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                viewModel.isExportModalPresented = true
-                            }
-                        }) {
-                            Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(.accentColor)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Expand Conversion Dialog")
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 6)
-                    .liquidGlass(in: Capsule(), interactive: true, tint: Color.accentColor.opacity(0.12))
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
+                // Refined Non-Intrusive Export Progress Banner (Isolated from Canvas)
+                ExportProgressHUDPill(viewModel: viewModel, exportState: viewModel.exportState)
 
                 // Canvas Control Bar (Page Stepper, Zoom, Layout Switcher, Visual Filters)
                 HStack(spacing: 14) {

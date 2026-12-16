@@ -3,6 +3,8 @@ import SwiftUI
 import AppKit
 import Combine
 import PDFKit
+import ImageIO
+import UniformTypeIdentifiers
 import CDjVuBridge
 
 public enum SidebarTab: String, CaseIterable, Identifiable {
@@ -77,6 +79,14 @@ public struct DjVuMetadataSidecar: Codable {
     }
 }
 
+public final class ExportProgressState: ObservableObject {
+    @Published public var isExporting: Bool = false
+    @Published public var isPDFConverting: Bool = false
+    @Published public var isPDFConversionMinimized: Bool = false
+    @Published public var exportProgress: Double = 0.0
+    @Published public var exportStatusText: String = ""
+}
+
 public final class AppViewModel: ObservableObject {
     @Published public var engine: DjVuEngine?
     @Published public var documentURL: URL?
@@ -129,13 +139,31 @@ public final class AppViewModel: ObservableObject {
     @Published public var recentFiles: [URL] = []
 
     // Document Batch Export & PDF2DjVu Background Conversion State
+    // Isolated in ExportProgressState so high-frequency progress updates never re-render the document canvas.
     @Published public var isExportModalPresented: Bool = false
-    @Published public var isExporting: Bool = false
-    @Published public var isPDFConverting: Bool = false
-    @Published public var isPDFConversionMinimized: Bool = false
-    @Published public var exportProgress: Double = 0.0
-    @Published public var exportStatusText: String = ""
+    public let exportState = ExportProgressState()
     @Published public var isConversionCancelled: Bool = false
+
+    public var isExporting: Bool {
+        get { exportState.isExporting }
+        set { exportState.isExporting = newValue }
+    }
+    public var isPDFConverting: Bool {
+        get { exportState.isPDFConverting }
+        set { exportState.isPDFConverting = newValue }
+    }
+    public var isPDFConversionMinimized: Bool {
+        get { exportState.isPDFConversionMinimized }
+        set { exportState.isPDFConversionMinimized = newValue }
+    }
+    public var exportProgress: Double {
+        get { exportState.exportProgress }
+        set { exportState.exportProgress = newValue }
+    }
+    public var exportStatusText: String {
+        get { exportState.exportStatusText }
+        set { exportState.exportStatusText = newValue }
+    }
 
     private var isRestoringState: Bool = false
     private var cancellables = Set<AnyCancellable>()
@@ -213,10 +241,15 @@ public final class AppViewModel: ObservableObject {
         goToPage(max(0, currentPageIndex - step), animated: true, vertical: vertical)
     }
 
-    public func setZoomScale(_ scale: Double) {
-        zoomScale = max(0.001, min(5.0, scale))
-        zoomMode = .custom(zoomScale)
-        saveReadingPosition()
+    public func setZoomScale(_ scale: Double, persist: Bool = true) {
+        let clamped = max(0.05, min(5.0, scale))
+        if abs(zoomScale - clamped) > 0.0005 {
+            zoomScale = clamped
+            zoomMode = .custom(clamped)
+        }
+        if persist {
+            saveReadingPosition()
+        }
     }
 
     public func zoomIn() {
@@ -580,7 +613,7 @@ public final class AppViewModel: ObservableObject {
         exportProgress = 0.0
         exportStatusText = "Preparing conversion for \(format.rawValue)..."
 
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let self = self else { return }
 
             switch format {
@@ -603,18 +636,75 @@ public final class AppViewModel: ObservableObject {
     }
 
     private func performPDFConversion(engine: DjVuEngine, startPage: Int, endPage: Int, scale: Double, targetURL: URL, total: Int) {
-        let pdfDoc = PDFDocument()
+        // Use a dedicated DjVuEngine instance so background export never contends with interactive scroll/zoom rendering
+        let exportEngine = documentURL.flatMap { DjVuEngine(filePath: $0.path) } ?? engine
+
+        let firstDim = exportEngine.getPageDimension(pageIndex: startPage) ?? (600, 800, 72)
+        let firstDPI = Double(max(72, firstDim.2))
+        var defaultBox = CGRect(
+            x: 0,
+            y: 0,
+            width: Double(firstDim.0) * 72.0 / firstDPI,
+            height: Double(firstDim.1) * 72.0 / firstDPI
+        )
+
+        guard let pdfContext = CGContext(targetURL as CFURL, mediaBox: &defaultBox, nil) else {
+            DispatchQueue.main.async {
+                self.isExporting = false
+                self.isPDFConverting = false
+                self.isPDFConversionMinimized = false
+                self.isExportModalPresented = false
+            }
+            return
+        }
+
+        let maxBitonalDim: Double = scale <= 1.0 ? 1800.0 : (scale <= 1.5 ? 2400.0 : 3000.0)
+        let maxToneDim: Double = scale <= 1.0 ? 1500.0 : (scale <= 1.5 ? 2000.0 : 2600.0)
+        let colorQuality: CGFloat = scale <= 1.0 ? 0.68 : (scale <= 1.5 ? 0.75 : 0.80)
+        let grayQuality: CGFloat = scale <= 1.0 ? 0.65 : (scale <= 1.5 ? 0.72 : 0.78)
+        var lastUIUpdate = CFAbsoluteTimeGetCurrent()
 
         for (idx, pIdx) in (startPage...endPage).enumerated() {
-            let currentPct = Double(idx + 1) / Double(total)
-            DispatchQueue.main.async {
-                self.exportProgress = currentPct
-                self.exportStatusText = "Converting Page \(pIdx + 1) of \(endPage + 1) to PDF..."
+            let now = CFAbsoluteTimeGetCurrent()
+            if idx == 0 || idx == total - 1 || (now - lastUIUpdate) >= 0.2 {
+                lastUIUpdate = now
+                let currentPct = Double(idx + 1) / Double(total)
+                DispatchQueue.main.async {
+                    self.exportState.exportProgress = currentPct
+                    self.exportState.exportStatusText = "Converting Page \(pIdx + 1) of \(endPage + 1) to PDF..."
+                }
             }
 
-            if let img = renderPageToNSImage(engine: engine, pageIndex: pIdx, scale: scale),
-               let pdfPage = PDFPage(image: img) {
-                pdfDoc.insert(pdfPage, at: pdfDoc.pageCount)
+            autoreleasepool {
+                let (dw, dh, dpi) = exportEngine.getPageDimension(pageIndex: pIdx) ?? (600, 800, 72)
+                let effectiveDPI = Double(max(72, dpi))
+                let mediaBox = CGRect(
+                    x: 0,
+                    y: 0,
+                    width: Double(dw) * 72.0 / effectiveDPI,
+                    height: Double(dh) * 72.0 / effectiveDPI
+                )
+
+                let clampRatio = min(1.0, maxBitonalDim / max(1.0, Double(max(dw, dh))))
+                let w = max(4, (Int(Double(dw) * clampRatio) / 4) * 4)
+                let h = max(1, Int(Double(dh) * clampRatio))
+
+                if let pageImage = renderPageCGImageForPDF(
+                    engine: exportEngine,
+                    pageIndex: pIdx,
+                    width: w,
+                    height: h,
+                    maxToneDim: maxToneDim,
+                    colorQuality: colorQuality,
+                    grayQuality: grayQuality
+                ) {
+                    let pageInfo: [CFString: Any] = [
+                        kCGPDFContextMediaBox: NSValue(rect: mediaBox)
+                    ]
+                    pdfContext.beginPDFPage(pageInfo as CFDictionary)
+                    pdfContext.draw(pageImage, in: mediaBox)
+                    pdfContext.endPDFPage()
+                }
             }
         }
 
@@ -622,7 +712,7 @@ public final class AppViewModel: ObservableObject {
             self.exportStatusText = "Finalizing PDF File..."
         }
 
-        _ = pdfDoc.write(to: targetURL)
+        pdfContext.closePDF()
 
         DispatchQueue.main.async {
             self.isExporting = false
@@ -630,6 +720,165 @@ public final class AppViewModel: ObservableObject {
             self.isPDFConversionMinimized = false
             self.isExportModalPresented = false
         }
+    }
+
+    private func renderPageCGImageForPDF(
+        engine: DjVuEngine,
+        pageIndex: Int,
+        width w: Int,
+        height h: Int,
+        maxToneDim: Double,
+        colorQuality: CGFloat,
+        grayQuality: CGFloat
+    ) -> CGImage? {
+        let byteCount = w * h * 4
+        var buffer = [UInt8](repeating: 0, count: byteCount)
+
+        var aw: UInt32 = 0
+        var ah: UInt32 = 0
+        let res = buffer.withUnsafeMutableBufferPointer { ptr -> Int32 in
+            guard let base = ptr.baseAddress else { return -1 }
+            return djvu_doc_render_page_rgba(engine.docPtr, UInt32(pageIndex), UInt32(w), UInt32(h), UInt32(layerMode.rawValue), base, &aw, &ah)
+        }
+        guard res == 0 else { return nil }
+
+        // Fast strided sample (~2400 pixels) to classify page: bitonal B&W text vs continuous-tone gray vs color
+        let pixelCount = w * h
+        let stride = max(1, pixelCount / 2400)
+        var isGrayscale = true
+        var bitonalCount = 0
+        var sampleCount = 0
+        var i = 0
+        while i < pixelCount {
+            let off = i * 4
+            let r = Int(buffer[off])
+            let g = Int(buffer[off + 1])
+            let b = Int(buffer[off + 2])
+            if abs(r - g) > 10 || abs(g - b) > 10 || abs(r - b) > 10 {
+                isGrayscale = false
+                break
+            }
+            let lum = (r * 77 + g * 150 + b * 29) >> 8
+            if lum >= 195 || lum <= 75 {
+                bitonalCount += 1
+            }
+            sampleCount += 1
+            i += stride
+        }
+
+        // 1. Bitonal / B&W Text Page -> 1-bit DeviceGray (lossless Flate in CGPDFContext, ~40-90 KB/page, razor-sharp)
+        if isGrayscale && sampleCount > 0 && (Double(bitonalCount) / Double(sampleCount)) >= 0.88 {
+            let bytesPerRow = (w + 7) / 8
+            var monoBuffer = [UInt8](repeating: 0, count: bytesPerRow * h)
+            for y in 0..<h {
+                let rowOffset = y * bytesPerRow
+                let srcRowOffset = y * w * 4
+                for x in 0..<w {
+                    let off = srcRowOffset + x * 4
+                    let lum = (Int(buffer[off]) * 77 + Int(buffer[off + 1]) * 150 + Int(buffer[off + 2]) * 29) >> 8
+                    if lum >= 165 {
+                        monoBuffer[rowOffset + (x >> 3)] |= UInt8(0x80 >> (x & 7))
+                    }
+                }
+            }
+            let monoData = Data(monoBuffer)
+            if let provider = CGDataProvider(data: monoData as CFData) {
+                return CGImage(
+                    width: w,
+                    height: h,
+                    bitsPerComponent: 1,
+                    bitsPerPixel: 1,
+                    bytesPerRow: bytesPerRow,
+                    space: CGColorSpaceCreateDeviceGray(),
+                    bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+                    provider: provider,
+                    decode: nil,
+                    shouldInterpolate: true,
+                    intent: .defaultIntent
+                )
+            }
+        }
+
+        // 2. Continuous-Tone Grayscale or Color Page -> JPEG DCTDecode
+        let cgImage: CGImage?
+        let targetQuality: CGFloat
+
+        if isGrayscale {
+            var grayBuffer = [UInt8](repeating: 0, count: pixelCount)
+            for p in 0..<pixelCount {
+                let off = p * 4
+                let r = Int(buffer[off])
+                let g = Int(buffer[off + 1])
+                let b = Int(buffer[off + 2])
+                grayBuffer[p] = UInt8((r * 77 + g * 150 + b * 29) >> 8)
+            }
+            let grayData = Data(grayBuffer)
+            if let provider = CGDataProvider(data: grayData as CFData) {
+                cgImage = CGImage(
+                    width: w,
+                    height: h,
+                    bitsPerComponent: 8,
+                    bitsPerPixel: 8,
+                    bytesPerRow: w,
+                    space: CGColorSpaceCreateDeviceGray(),
+                    bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+                    provider: provider,
+                    decode: nil,
+                    shouldInterpolate: true,
+                    intent: .defaultIntent
+                )
+            } else {
+                cgImage = nil
+            }
+            targetQuality = grayQuality
+        } else {
+            let data = Data(buffer)
+            if let provider = CGDataProvider(data: data as CFData) {
+                let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
+                cgImage = CGImage(
+                    width: w,
+                    height: h,
+                    bitsPerComponent: 8,
+                    bitsPerPixel: 32,
+                    bytesPerRow: w * 4,
+                    space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: bitmapInfo,
+                    provider: provider,
+                    decode: nil,
+                    shouldInterpolate: true,
+                    intent: .defaultIntent
+                )
+            } else {
+                cgImage = nil
+            }
+            targetQuality = colorQuality
+        }
+
+        guard let sourceImage = cgImage else { return nil }
+
+        let jpegData = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            jpegData as CFMutableData,
+            UTType.jpeg.identifier as CFString,
+            1,
+            nil
+        ) else { return nil }
+
+        let options: [CFString: Any] = [
+            kCGImageDestinationLossyCompressionQuality: targetQuality
+        ]
+        CGImageDestinationAddImage(destination, sourceImage, options as CFDictionary)
+        guard CGImageDestinationFinalize(destination),
+              let jpegProvider = CGDataProvider(data: jpegData as Data as CFData) else {
+            return nil
+        }
+
+        return CGImage(
+            jpegDataProviderSource: jpegProvider,
+            decode: nil,
+            shouldInterpolate: true,
+            intent: .defaultIntent
+        )
     }
 
     private func performCBZConversion(engine: DjVuEngine, startPage: Int, endPage: Int, scale: Double, targetURL: URL, total: Int) {
@@ -874,8 +1123,13 @@ public final class AppViewModel: ObservableObject {
 
     private func renderPageToNSImage(engine: DjVuEngine, pageIndex: Int, scale: Double) -> NSImage? {
         let (dw, dh, _) = engine.getPageDimension(pageIndex: pageIndex) ?? (600, 800, 72)
-        let w = Int(Double(dw) * scale)
-        let h = Int(Double(dh) * scale)
+        // Avoid nearest-neighbor upscaling above native DjVu resolution unless needed, and cap max dimension
+        let desiredW = Double(dw) * scale
+        let desiredH = Double(dh) * scale
+        let maxExportDim = scale > 1.5 ? 4096.0 : 3200.0
+        let clampRatio = min(1.0, maxExportDim / max(1.0, max(desiredW, desiredH)))
+        let w = max(4, (Int(desiredW * clampRatio) / 4) * 4)
+        let h = max(1, Int(desiredH * clampRatio))
         let byteCount = w * h * 4
         var buffer = [UInt8](repeating: 0, count: byteCount)
 

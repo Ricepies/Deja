@@ -112,6 +112,7 @@ public final class MetalPageRenderer: NSObject, MTKViewDelegate {
         let samplerDesc = MTLSamplerDescriptor()
         samplerDesc.minFilter = .linear
         samplerDesc.magFilter = .linear
+        samplerDesc.mipFilter = .linear
         samplerDesc.sAddressMode = .clampToEdge
         samplerDesc.tAddressMode = .clampToEdge
         self.samplerState = device.makeSamplerState(descriptor: samplerDesc)
@@ -131,6 +132,7 @@ public final class MetalPageRenderer: NSObject, MTKViewDelegate {
                     )
                 }
             }
+            generateMipmaps(for: tex)
             metalView?.needsDisplay = true
             return
         }
@@ -139,7 +141,7 @@ public final class MetalPageRenderer: NSObject, MTKViewDelegate {
             pixelFormat: .rgba8Unorm,
             width: width,
             height: height,
-            mipmapped: false
+            mipmapped: true
         )
         textureDescriptor.usage = [.shaderRead]
         textureDescriptor.storageMode = .shared // Apple Silicon Zero-Copy Unified Memory
@@ -157,8 +159,20 @@ public final class MetalPageRenderer: NSObject, MTKViewDelegate {
             }
         }
 
+        generateMipmaps(for: newTexture)
         self.texture = newTexture
         metalView?.needsDisplay = true
+    }
+
+    private func generateMipmaps(for texture: MTLTexture) {
+        guard texture.mipmapLevelCount > 1,
+              let commandBuffer = commandQueue.makeCommandBuffer(),
+              let blitEncoder = commandBuffer.makeBlitCommandEncoder() else {
+            return
+        }
+        blitEncoder.generateMipmaps(for: texture)
+        blitEncoder.endEncoding()
+        commandBuffer.commit()
     }
 
     public func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}

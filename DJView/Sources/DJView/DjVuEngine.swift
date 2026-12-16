@@ -111,8 +111,8 @@ final class LRUCache<K: Hashable, V> {
 
 public final class DjVuEngine {
     public let docPtr: OpaquePointer
-    private let pageCache = LRUCache<String, NSImage>(capacity: 20)
-    private let rawDataCache = LRUCache<String, Data>(capacity: 20)
+    private let pageCache = LRUCache<String, NSImage>(capacity: 8)
+    private let rawDataCache = LRUCache<String, Data>(capacity: 8)
     private let renderQueue = DispatchQueue(label: "org.deja.renderQueue", qos: .userInitiated)
 
     public var pageCount: Int {

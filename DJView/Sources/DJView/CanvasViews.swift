@@ -3,39 +3,50 @@ import AppKit
 
 public struct ContinuousScrollView: View {
     @ObservedObject var viewModel: AppViewModel
-    @State private var baseZoomScale: Double = 1.0
+    @State private var pinchStartScale: Double? = nil
     @State private var isProgrammaticScroll = false
+    @State private var isZooming = false
+    @State private var zoomAnchorPage: Int? = nil
+    @State private var zoomSettleItem: DispatchWorkItem? = nil
 
     public init(viewModel: AppViewModel) {
         self.viewModel = viewModel
     }
 
     public var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.vertical, showsIndicators: true) {
-                LazyVStack(spacing: 20) {
-                    ForEach(0..<viewModel.totalPages, id: \.self) { pageIndex in
-                        SinglePageContainerView(
-                            pageIndex: pageIndex,
-                            viewModel: viewModel
-                        )
-                        .id(pageIndex)
-                        .background(
-                            GeometryReader { geo in
-                                Color.clear.preference(
-                                    key: PagePositionPreferenceKey.self,
-                                    value: [PagePositionData(pageIndex: pageIndex, minY: geo.frame(in: .named("scrollContainer")).minY, height: geo.size.height)]
-                                )
-                            }
-                        )
+        GeometryReader { outerGeo in
+            ScrollViewReader { proxy in
+                ScrollView([.horizontal, .vertical], showsIndicators: true) {
+                    LazyVStack(spacing: 20) {
+                        ForEach(0..<viewModel.totalPages, id: \.self) { pageIndex in
+                            let dim = viewModel.engine?.getPageDimension(pageIndex: pageIndex) ?? (600, 800, 72)
+                            let pageW = CGFloat(dim.width) * CGFloat(viewModel.zoomScale)
+                            let pageH = CGFloat(dim.height) * CGFloat(viewModel.zoomScale)
+
+                            SinglePageContainerView(
+                                pageIndex: pageIndex,
+                                viewModel: viewModel
+                            )
+                            .frame(width: pageW, height: pageH)
+                            .id(pageIndex)
+                            .background(
+                                GeometryReader { geo in
+                                    Color.clear.preference(
+                                        key: PagePositionPreferenceKey.self,
+                                        value: [PagePositionData(pageIndex: pageIndex, minY: geo.frame(in: .named("scrollContainer")).minY, height: geo.size.height)]
+                                    )
+                                }
+                            )
+                        }
                     }
+                    .padding(.vertical, 20)
+                    .padding(.horizontal, 48)
+                    .frame(minWidth: outerGeo.size.width)
                 }
-                .padding(.vertical, 20)
-            }
-            .coordinateSpace(name: "scrollContainer")
+                .coordinateSpace(name: "scrollContainer")
             .onPreferenceChange(PagePositionPreferenceKey.self) { positions in
-                guard !isProgrammaticScroll else { return }
-                if let mostVisible = positions.filter({ $0.minY <= 300 && ($0.minY + $0.height) >= 100 }).min(by: { abs($0.minY) < abs($1.minY) }) {
+                guard !isProgrammaticScroll && !isZooming else { return }
+                if let mostVisible = positions.filter({ ($0.minY + $0.height) > 20 && $0.minY < 300 }).min(by: { abs($0.minY) < abs($1.minY) }) {
                     if viewModel.currentPageIndex != mostVisible.pageIndex {
                         DispatchQueue.main.async {
                             viewModel.setCurrentPageFromScroll(mostVisible.pageIndex)
@@ -43,17 +54,36 @@ public struct ContinuousScrollView: View {
                     }
                 }
             }
+            .onChange(of: viewModel.zoomScale) { _, _ in
+                if zoomAnchorPage == nil {
+                    zoomAnchorPage = viewModel.currentPageIndex
+                }
+                isZooming = true
+                if let anchor = zoomAnchorPage {
+                    proxy.scrollTo(anchor, anchor: .center)
+                }
+                zoomSettleItem?.cancel()
+                let item = DispatchWorkItem {
+                    isZooming = false
+                    zoomAnchorPage = nil
+                }
+                zoomSettleItem = item
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.22, execute: item)
+            }
             .gesture(
                 MagnificationGesture()
                     .onChanged { value in
-                        if baseZoomScale == 1.0 {
-                            baseZoomScale = viewModel.zoomScale
+                        if pinchStartScale == nil {
+                            pinchStartScale = viewModel.zoomScale
+                            zoomAnchorPage = viewModel.currentPageIndex
+                            isZooming = true
                         }
-                        let updated = baseZoomScale * value
-                        viewModel.setZoomScale(updated)
+                        let start = pinchStartScale ?? viewModel.zoomScale
+                        viewModel.setZoomScale(start * value, persist: false)
                     }
                     .onEnded { _ in
-                        baseZoomScale = viewModel.zoomScale
+                        pinchStartScale = nil
+                        viewModel.saveReadingPosition()
                     }
             )
             .onAppear {
@@ -85,6 +115,7 @@ public struct ContinuousScrollView: View {
                 }
             }
         }
+        }
     }
 }
 
@@ -103,7 +134,7 @@ struct PagePositionPreferenceKey: PreferenceKey {
 
 public struct SinglePageCanvasView: View {
     @ObservedObject var viewModel: AppViewModel
-    @State private var baseZoomScale: Double = 1.0
+    @State private var pinchStartScale: Double? = nil
     @State private var eventMonitor: Any? = nil
     @State private var hasTriggeredInCurrentGesture: Bool = false
     @State private var lastFlipTime: Date = .distantPast
@@ -153,14 +184,15 @@ public struct SinglePageCanvasView: View {
         .gesture(
             MagnificationGesture()
                 .onChanged { value in
-                    if baseZoomScale == 1.0 {
-                        baseZoomScale = viewModel.zoomScale
+                    if pinchStartScale == nil {
+                        pinchStartScale = viewModel.zoomScale
                     }
-                    let updated = baseZoomScale * value
-                    viewModel.setZoomScale(updated)
+                    let start = pinchStartScale ?? viewModel.zoomScale
+                    viewModel.setZoomScale(start * value, persist: false)
                 }
                 .onEnded { _ in
-                    baseZoomScale = viewModel.zoomScale
+                    pinchStartScale = nil
+                    viewModel.saveReadingPosition()
                 }
         )
         .onAppear {
@@ -253,7 +285,7 @@ public struct SinglePageCanvasView: View {
 
 public struct MangaPageView: View {
     @ObservedObject var viewModel: AppViewModel
-    @State private var baseZoomScale: Double = 1.0
+    @State private var pinchStartScale: Double? = nil
     @State private var eventMonitor: Any? = nil
     @State private var hasTriggeredInCurrentGesture: Bool = false
     @State private var lastFlipTime: Date = .distantPast
@@ -309,14 +341,15 @@ public struct MangaPageView: View {
         .gesture(
             MagnificationGesture()
                 .onChanged { value in
-                    if baseZoomScale == 1.0 {
-                        baseZoomScale = viewModel.zoomScale
+                    if pinchStartScale == nil {
+                        pinchStartScale = viewModel.zoomScale
                     }
-                    let updated = baseZoomScale * value
-                    viewModel.setZoomScale(updated)
+                    let start = pinchStartScale ?? viewModel.zoomScale
+                    viewModel.setZoomScale(start * value, persist: false)
                 }
                 .onEnded { _ in
-                    baseZoomScale = viewModel.zoomScale
+                    pinchStartScale = nil
+                    viewModel.saveReadingPosition()
                 }
         )
         .onAppear {
@@ -414,6 +447,7 @@ public struct SinglePageContainerView: View {
     @State private var rawData: Data? = nil
     @State private var renderWidth: Int = 0
     @State private var renderHeight: Int = 0
+    @State private var renderedTier: Int = 0
     @State private var zoomDebounceItem: DispatchWorkItem? = nil
 
     public init(pageIndex: Int, viewModel: AppViewModel) {
@@ -427,7 +461,9 @@ public struct SinglePageContainerView: View {
         let scaledHeight = CGFloat(dim.height) * CGFloat(viewModel.zoomScale)
 
         ZStack {
-            if viewModel.useMetalRenderer {
+            // Use native CoreAnimation Image compositing for normal shader mode (zero tearing, zero flashes),
+            // and Metal GPU shader only when a color filter (Invert, Sepia, Grayscale, High Contrast) is active.
+            if viewModel.useMetalRenderer && viewModel.shaderMode != .normal {
                 MetalPageView(
                     rawData: rawData,
                     width: renderWidth,
@@ -440,9 +476,7 @@ public struct SinglePageContainerView: View {
             } else {
                 Group {
                     if let img = image {
-                        Image(nsImage: img)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
+                        NativePageLayerView(image: img)
                     } else {
                         Rectangle()
                             .fill(Color(NSColor.controlBackgroundColor))
@@ -473,40 +507,54 @@ public struct SinglePageContainerView: View {
         }
         .onAppear {
             loadPageData()
-            let dim = viewModel.engine?.getPageDimension(pageIndex: pageIndex) ?? (600, 800, 72)
-            let targetW = Int(CGFloat(dim.width) * CGFloat(viewModel.zoomScale))
-            let targetH = Int(CGFloat(dim.height) * CGFloat(viewModel.zoomScale))
+            let (targetW, targetH, _) = computeRenderDimensions()
             viewModel.engine?.prefetchPages(around: pageIndex, targetWidth: targetW, targetHeight: targetH, layerMode: viewModel.layerMode)
         }
         .onChange(of: pageIndex) { _, _ in
+            renderedTier = 0
             loadPageData()
         }
         .onChange(of: viewModel.layerMode) { _, _ in
+            renderedTier = 0
             loadPageData()
         }
-        .onChange(of: viewModel.zoomScale) { _, _ in
+        .onChange(of: viewModel.shaderMode) { _, _ in
+            loadPageData()
+        }
+        .onChange(of: viewModel.zoomScale) { [weak viewModel] _, newScale in
+            guard let viewModel else { return }
+            let targetTier = newScale > 1.5 ? 2 : 1
+            guard targetTier != renderedTier else { return }
             zoomDebounceItem?.cancel()
             let item = DispatchWorkItem { [weak viewModel] in
                 guard viewModel != nil else { return }
                 loadPageData()
             }
             zoomDebounceItem = item
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: item)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: item)
         }
     }
 
-    private func loadPageData() {
+    private func computeRenderDimensions() -> (Int, Int, Int) {
         let dim = viewModel.engine?.getPageDimension(pageIndex: pageIndex) ?? (600, 800, 72)
-        let rawW = CGFloat(dim.width) * CGFloat(viewModel.zoomScale)
-        let rawH = CGFloat(dim.height) * CGFloat(viewModel.zoomScale)
-        let maxDim: CGFloat = 2048.0
-        let scale = min(1.0, maxDim / max(rawW, rawH))
+        let tier = viewModel.zoomScale > 1.5 ? 2 : 1
+        let maxDim: CGFloat = tier == 2 ? 4096.0 : 2400.0
 
-        let rawTargetW = max(4, Int(rawW * scale))
+        let nativeW = max(4.0, CGFloat(dim.width))
+        let nativeH = max(1.0, CGFloat(dim.height))
+        let scale = min(1.0, maxDim / max(nativeW, nativeH))
+
+        let rawTargetW = max(4, Int(nativeW * scale))
         let targetW = (rawTargetW / 4) * 4
-        let targetH = max(1, Int(rawH * scale))
+        let targetH = max(1, Int(nativeH * scale))
+        return (targetW, targetH, tier)
+    }
 
-        if viewModel.useMetalRenderer {
+    private func loadPageData() {
+        let (targetW, targetH, tier) = computeRenderDimensions()
+        renderedTier = tier
+
+        if viewModel.useMetalRenderer && viewModel.shaderMode != .normal {
             viewModel.engine?.renderPageRawRGBA(pageIndex: pageIndex, targetWidth: targetW, targetHeight: targetH, layerMode: viewModel.layerMode) { data, w, h in
                 self.rawData = data
                 self.renderWidth = w
@@ -516,6 +564,49 @@ public struct SinglePageContainerView: View {
             viewModel.engine?.renderPage(pageIndex: pageIndex, targetWidth: targetW, targetHeight: targetH, layerMode: viewModel.layerMode) { img in
                 self.image = img
             }
+        }
+    }
+}
+
+// MARK: - Native CoreAnimation CALayer Image View (Trilinear Mipmap Filtering + Retina Support)
+private struct NativePageLayerView: NSViewRepresentable {
+    let image: NSImage
+
+    class Coordinator {
+        weak var lastImage: NSImage?
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        view.wantsLayer = true
+        if let layer = view.layer {
+            layer.contentsGravity = .resizeAspect
+            layer.minificationFilter = .trilinear
+            layer.magnificationFilter = .linear
+            layer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2.0
+            layer.isOpaque = true
+            layer.backgroundColor = NSColor.white.cgColor
+            if let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                layer.contents = cg
+                context.coordinator.lastImage = image
+            }
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        guard context.coordinator.lastImage !== image, let layer = nsView.layer else { return }
+        layer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2.0
+        if let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer.contents = cg
+            CATransaction.commit()
+            context.coordinator.lastImage = image
         }
     }
 }

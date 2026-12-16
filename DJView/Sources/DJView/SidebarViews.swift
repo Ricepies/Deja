@@ -10,19 +10,33 @@ public struct SidebarView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            // Native macOS Liquid Glass Segmented Sidebar Header
-            LiquidGlassContainer {
-                Picker("Sidebar", selection: $viewModel.selectedSidebarTab) {
+            // Native macOS Liquid Glass 4-Tool Sidebar Switcher
+            LiquidGlassContainer(spacing: 6) {
+                HStack(spacing: 6) {
                     ForEach(SidebarTab.allCases) { tab in
-                        Image(systemName: tab.icon)
-                            .font(.system(size: 14, weight: .medium))
-                            .tag(tab)
-                            .help(tab.rawValue)
+                        let isSelected = viewModel.selectedSidebarTab == tab
+                        Button(action: {
+                            withAnimation(.easeInOut(duration: 0.15)) {
+                                viewModel.selectedSidebarTab = tab
+                            }
+                        }) {
+                            Image(systemName: tab.icon)
+                                .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                                .symbolVariant(isSelected ? .fill : .none)
+                                .foregroundColor(isSelected ? .accentColor : .primary)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 28)
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .liquidGlass(
+                            in: Capsule(),
+                            interactive: true,
+                            tint: isSelected ? Color.accentColor.opacity(0.20) : nil
+                        )
+                        .help(tab.rawValue)
                     }
                 }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .controlSize(.regular)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
@@ -39,8 +53,9 @@ public struct SidebarView: View {
                     SearchSidebarView(viewModel: viewModel)
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .frame(minWidth: 200, idealWidth: 240, maxWidth: 340)
+        .frame(minWidth: 200, idealWidth: 240, maxWidth: 340, maxHeight: .infinity, alignment: .top)
     }
 }
 
@@ -189,6 +204,7 @@ struct TOCView: View {
                     "No Table of Contents",
                     systemImage: "book.closed"
                 )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(viewModel.bookmarks, children: \.children) { item in
                     HStack(spacing: 8) {
