@@ -131,3 +131,18 @@ djview/
 2. **Advanced Annotation Tools**: Add freehand ink drawing, text highlight colors, and line shape creation tools.
 3. **EPUB OCR Refinement**: Expand EPUB e-book export to format multi-column text extracted from DjVu OCR layers.
 4. **Localization**: Localize UI strings for Japanese, Chinese, French, and German.
+
+---
+
+## 7. Rust FFI Symbol Collision & Cross-Compilation (`ksarch`) Notes
+
+- **Duplicate Symbol Fix**: `djvu-rs 0.27.0` exports C symbols `_djvu_doc_open`, `_djvu_doc_free`, and `_djvu_doc_page_count`, which collide with `djvu-bridge` during static linking on macOS. Those three symbols in `djvu-bridge` and `DJView` were renamed to:
+  - `djvu_bridge_doc_open`
+  - `djvu_bridge_doc_free`
+  - `djvu_bridge_doc_page_count`
+  (Updated in `djvu-bridge/src/lib.rs`, `djvu-bridge/include/djvu_bridge.h`, `djvu-bridge/tests/integration_test.rs`, `DJView/Sources/CDjVuBridge/include/djvu_bridge.h`, and `DJView/Sources/DJView/DjVuEngine.swift`.)
+- **Rebuilding `libdjvu_bridge.a` via `ksarch`**: On machines without a local Rust toolchain, cross-compile `djvu-bridge` on `ksarch` (which has `aarch64-apple-darwin` installed in `rustup`):
+  1. Sync `djvu-bridge/` (excluding `target/`) to `ksarch:~/djvu-bridge/`.
+  2. Run `cargo zigbuild --release --target aarch64-apple-darwin` on `ksarch`.
+  3. Copy `target/aarch64-apple-darwin/release/libdjvu_bridge.a` back to `djvu-bridge/target/release/libdjvu_bridge.a` locally.
+  4. Link and package `Deja.app` locally via `swift build --package-path DJView` (or `./scripts/build.sh` once Rust is available).

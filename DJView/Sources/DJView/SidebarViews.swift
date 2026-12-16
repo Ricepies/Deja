@@ -10,21 +10,22 @@ public struct SidebarView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            // macOS HIG Standard Segmented Sidebar Header (large icon size)
-            Picker("Sidebar Section", selection: $viewModel.selectedSidebarTab) {
-                ForEach(SidebarTab.allCases) { tab in
-                    Image(systemName: tab.icon)
-                        .font(.system(size: 15))
-                        .tag(tab)
-                        .help(tab.rawValue)
+            // Native macOS Liquid Glass Segmented Sidebar Header
+            LiquidGlassContainer {
+                Picker("Sidebar", selection: $viewModel.selectedSidebarTab) {
+                    ForEach(SidebarTab.allCases) { tab in
+                        Image(systemName: tab.icon)
+                            .font(.system(size: 14, weight: .medium))
+                            .tag(tab)
+                            .help(tab.rawValue)
+                    }
                 }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .controlSize(.regular)
             }
-            .pickerStyle(.segmented)
-            .controlSize(.large)
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-
-            Divider()
 
             Group {
                 switch viewModel.selectedSidebarTab {
@@ -39,8 +40,7 @@ public struct SidebarView: View {
                 }
             }
         }
-        .background(.ultraThinMaterial)
-        .frame(minWidth: 200, idealWidth: 250, maxWidth: 380)
+        .frame(minWidth: 200, idealWidth: 240, maxWidth: 340)
     }
 }
 
@@ -144,14 +144,14 @@ struct ThumbnailCell: View {
                         }
                         .foregroundColor(.orange)
                         .padding(4)
-                        .background(.regularMaterial, in: Capsule())
+                        .liquidGlass(in: Capsule())
                     }
                     if isBookmarked {
                         Image(systemName: "bookmark.fill")
                             .font(.caption2)
                             .foregroundColor(.red)
                             .padding(4)
-                            .background(.regularMaterial, in: Circle())
+                            .liquidGlass(in: Circle())
                     }
                 }
                 .padding(4)
@@ -185,15 +185,10 @@ struct TOCView: View {
     var body: some View {
         Group {
             if viewModel.bookmarks.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "book.closed")
-                        .font(.title)
-                        .foregroundColor(.secondary)
-                    Text("No Table of Contents")
-                        .font(.body)
-                        .foregroundColor(.secondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                ContentUnavailableView(
+                    "No Table of Contents",
+                    systemImage: "book.closed"
+                )
             } else {
                 List(viewModel.bookmarks, children: \.children) { item in
                     HStack(spacing: 8) {
@@ -239,7 +234,7 @@ struct BookmarksAndNotesView: View {
             // Current Page Note Quick Editor
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Image(systemName: "square.and.pencil")
+                    Image(systemName: "pencil.tip.crop.circle")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(.accentColor)
                     Text("Page \(viewModel.currentPageIndex + 1) Notes")
@@ -247,30 +242,38 @@ struct BookmarksAndNotesView: View {
 
                     Spacer()
 
-                    Button(action: {
-                        let newNote = viewModel.createPageNote(pageIndex: viewModel.currentPageIndex)
-                        selectedNoteId = newNote.id
-                        editingNoteTitle = newNote.title
-                        editingNoteText = newNote.content
-                    }) {
-                        Image(systemName: "plus.circle.fill")
-                            .font(.system(size: 13))
-                            .foregroundColor(.accentColor)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Add New Note to Page \(viewModel.currentPageIndex + 1)")
+                    LiquidGlassContainer(spacing: 6) {
+                        HStack(spacing: 6) {
+                            Button(action: {
+                                let newNote = viewModel.createPageNote(pageIndex: viewModel.currentPageIndex)
+                                selectedNoteId = newNote.id
+                                editingNoteTitle = newNote.title
+                                editingNoteText = newNote.content
+                            }) {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundColor(.accentColor)
+                                    .frame(width: 22, height: 22)
+                            }
+                            .buttonStyle(.plain)
+                            .liquidGlass(in: Circle(), interactive: true)
+                            .help("Add New Note to Page \(viewModel.currentPageIndex + 1)")
 
-                    if let selectedId = selectedNoteId, let note = currentNotes.first(where: { $0.id == selectedId }) {
-                        Button(action: {
-                            viewModel.deletePageNote(note)
-                            loadCurrentNote()
-                        }) {
-                            Image(systemName: "trash")
-                                .font(.system(size: 12))
-                                .foregroundColor(.secondary)
+                            if let selectedId = selectedNoteId, let note = currentNotes.first(where: { $0.id == selectedId }) {
+                                Button(action: {
+                                    viewModel.deletePageNote(note)
+                                    loadCurrentNote()
+                                }) {
+                                    Image(systemName: "trash")
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundColor(.secondary)
+                                        .frame(width: 22, height: 22)
+                                }
+                                .buttonStyle(.plain)
+                                .liquidGlass(in: Circle(), interactive: true)
+                                .help("Delete Selected Note")
+                            }
                         }
-                        .buttonStyle(.plain)
-                        .help("Delete Selected Note")
                     }
                 }
 
@@ -301,19 +304,22 @@ struct BookmarksAndNotesView: View {
 
                 TextEditor(text: $editingNoteText)
                     .font(.system(size: 13))
+                    .scrollContentBackground(.hidden)
+                    .padding(4)
                     .frame(height: 85)
+                    .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 6)
-                            .stroke(Color.primary.opacity(0.12), lineWidth: 1)
+                        RoundedRectangle(cornerRadius: 8)
+                            .stroke(Color.primary.opacity(0.1), lineWidth: 1)
                     )
                     .onChange(of: editingNoteText) { _, _ in
                         saveCurrentNote()
                     }
             }
             .padding(10)
-            .background(Color(NSColor.controlBackgroundColor))
-
-            Divider()
+            .liquidGlass(in: RoundedRectangle(cornerRadius: 12))
+            .padding(.horizontal, 8)
+            .padding(.bottom, 6)
 
             List {
                 // Section 1: User Bookmarks
@@ -438,72 +444,85 @@ struct SearchSidebarView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundColor(.secondary)
-                    .font(.system(size: 14))
-
-                TextField("Search OCR text...", text: $viewModel.searchQuery)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 13))
-                    .focused($isSearchFocused)
-
-                if !viewModel.searchQuery.isEmpty {
-                    Button(action: { viewModel.searchQuery = "" }) {
-                        Image(systemName: "xmark.circle.fill")
+            LiquidGlassContainer(spacing: 8) {
+                VStack(spacing: 6) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
                             .foregroundColor(.secondary)
-                            .font(.system(size: 14))
+                            .font(.system(size: 13, weight: .medium))
+
+                        TextField("Search OCR text…", text: $viewModel.searchQuery)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 13))
+                            .focused($isSearchFocused)
+                            .onExitCommand {
+                                isSearchFocused = false
+                                viewModel.searchQuery = ""
+                            }
+
+                        if !viewModel.searchQuery.isEmpty {
+                            Button(action: { viewModel.searchQuery = "" }) {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundColor(.secondary)
+                                    .font(.system(size: 13))
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
-                    .buttonStyle(.plain)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .liquidGlass(in: Capsule(), interactive: true)
+                    .onKeyPress(.escape) {
+                        isSearchFocused = false
+                        viewModel.searchQuery = ""
+                        return .handled
+                    }
+
+                    if !viewModel.searchResults.isEmpty {
+                        HStack {
+                            Text("\(viewModel.currentMatchIndex + 1) of \(viewModel.searchResults.count) matches")
+                                .font(.system(size: 12, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundColor(.secondary)
+                            Spacer()
+                            HStack(spacing: 4) {
+                                Button(action: { viewModel.previousSearchMatch() }) {
+                                    Image(systemName: "chevron.up")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .frame(width: 22, height: 22)
+                                }
+                                .buttonStyle(.plain)
+                                .liquidGlass(in: Circle(), interactive: true)
+                                .disabled(viewModel.searchResults.isEmpty)
+
+                                Button(action: { viewModel.nextSearchMatch() }) {
+                                    Image(systemName: "chevron.down")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .frame(width: 22, height: 22)
+                                }
+                                .buttonStyle(.plain)
+                                .liquidGlass(in: Circle(), interactive: true)
+                                .disabled(viewModel.searchResults.isEmpty)
+                            }
+                        }
+                        .padding(.horizontal, 4)
+                    }
                 }
             }
-            .padding(8)
-            .background(Color(NSColor.controlBackgroundColor))
-            .cornerRadius(6)
-            .padding(8)
-
-            if !viewModel.searchResults.isEmpty {
-                HStack {
-                    Text("\(viewModel.currentMatchIndex + 1) of \(viewModel.searchResults.count) matches")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(.secondary)
-                    Spacer()
-                    Button(action: { viewModel.previousSearchMatch() }) {
-                        Image(systemName: "chevron.up")
-                            .font(.system(size: 12, weight: .bold))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(viewModel.searchResults.isEmpty)
-
-                    Button(action: { viewModel.nextSearchMatch() }) {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 12, weight: .bold))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(viewModel.searchResults.isEmpty)
-                }
-                .padding(.horizontal, 10)
-                .padding(.bottom, 6)
-            }
-
-            Divider()
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
 
             if viewModel.isSearching {
-                ProgressView("Searching OCR...")
+                ProgressView("Searching OCR…")
                     .font(.system(size: 13))
                     .padding()
                 Spacer()
             } else if viewModel.searchResults.isEmpty && !viewModel.searchQuery.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "doc.text.magnifyingglass")
-                        .font(.title)
-                        .foregroundColor(.secondary)
-                    Text("No matches found")
-                        .font(.system(size: 13))
-                        .foregroundColor(.secondary)
-                }
-                .padding()
-                Spacer()
+                ContentUnavailableView(
+                    "No Matches Found",
+                    systemImage: "doc.text.magnifyingglass",
+                    description: Text("Try a different search term.")
+                )
             } else {
                 List(0..<viewModel.searchResults.count, id: \.self) { idx in
                     let result = viewModel.searchResults[idx]
@@ -520,10 +539,14 @@ struct SearchSidebarView: View {
                             .font(.system(size: 13))
                             .lineLimit(2)
                     }
-                    .padding(6)
-                    .background(isSelected ? Color.accentColor.opacity(0.18) : Color.clear)
-                    .cornerRadius(5)
-                    .contentShape(Rectangle())
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .liquidGlass(
+                        in: RoundedRectangle(cornerRadius: 8),
+                        interactive: true,
+                        tint: isSelected ? Color.accentColor.opacity(0.18) : nil
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 8))
                     .onTapGesture {
                         viewModel.currentMatchIndex = idx
                         viewModel.goToPage(result.page, animated: false)

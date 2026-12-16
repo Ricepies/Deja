@@ -101,7 +101,7 @@ fn search_zone_recursive(zone: &djvu_rs::TextZone, query: &str, page_idx: usize,
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn djvu_doc_open(path: *const c_char) -> *mut DjVuDocContext {
+pub unsafe extern "C" fn djvu_bridge_doc_open(path: *const c_char) -> *mut DjVuDocContext {
     if path.is_null() {
         return ptr::null_mut();
     }
@@ -127,14 +127,14 @@ pub unsafe extern "C" fn djvu_doc_open(path: *const c_char) -> *mut DjVuDocConte
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn djvu_doc_free(ctx: *mut DjVuDocContext) {
+pub unsafe extern "C" fn djvu_bridge_doc_free(ctx: *mut DjVuDocContext) {
     if !ctx.is_null() {
         drop(Box::from_raw(ctx));
     }
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn djvu_doc_page_count(ctx: *mut DjVuDocContext) -> u32 {
+pub unsafe extern "C" fn djvu_bridge_doc_page_count(ctx: *mut DjVuDocContext) -> u32 {
     if ctx.is_null() {
         return 0;
     }

@@ -116,18 +116,18 @@ public final class DjVuEngine {
     private let renderQueue = DispatchQueue(label: "org.deja.renderQueue", qos: .userInitiated)
 
     public var pageCount: Int {
-        Int(djvu_doc_page_count(docPtr))
+        Int(djvu_bridge_doc_page_count(docPtr))
     }
 
     public init?(filePath: String) {
-        guard let ctx = djvu_doc_open(filePath) else {
+        guard let ctx = djvu_bridge_doc_open(filePath) else {
             return nil
         }
         self.docPtr = ctx
     }
 
     deinit {
-        djvu_doc_free(docPtr)
+        djvu_bridge_doc_free(docPtr)
     }
 
     public func getPageDimension(pageIndex: Int) -> (width: Int, height: Int, dpi: Int)? {
@@ -154,7 +154,7 @@ public final class DjVuEngine {
 
         let ctx = self.docPtr
         renderQueue.async {
-            guard pageIndex >= 0 && pageIndex < Int(djvu_doc_page_count(ctx)) else {
+            guard pageIndex >= 0 && pageIndex < Int(djvu_bridge_doc_page_count(ctx)) else {
                 DispatchQueue.main.async { completion(nil) }
                 return
             }
@@ -231,7 +231,7 @@ public final class DjVuEngine {
 
         let ctx = self.docPtr
         renderQueue.async {
-            guard pageIndex >= 0 && pageIndex < Int(djvu_doc_page_count(ctx)) else {
+            guard pageIndex >= 0 && pageIndex < Int(djvu_bridge_doc_page_count(ctx)) else {
                 DispatchQueue.main.async { completion(nil, 0, 0) }
                 return
             }

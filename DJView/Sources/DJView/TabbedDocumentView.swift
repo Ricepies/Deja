@@ -8,14 +8,17 @@ struct TabbedDocumentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Tab bar sits above the window toolbar area
-            TabBarView(tabManager: tabManager, onNewTab: openNewTab)
+            // Show floating Liquid Glass tab strip when multiple tabs are open (matches Apple Preview)
+            if tabManager.tabs.count > 1 {
+                TabBarView(tabManager: tabManager, onNewTab: openNewTab)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
 
             // Active tab content
             if let tab = tabManager.activeTab {
                 MainView(viewModel: tab.viewModel)
                     .id(tab.id) // force full view recreation on tab switch
-                    .onChange(of: tab.viewModel.documentURL) { url in
+                    .onChange(of: tab.viewModel.documentURL) { _, _ in
                         tabManager.updateTitle(for: tab)
                     }
             }

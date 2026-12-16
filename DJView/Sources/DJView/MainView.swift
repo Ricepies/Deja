@@ -6,6 +6,7 @@ public struct MainView: View {
     @ObservedObject var viewModel: AppViewModel
     @State private var isTargetedForDrop = false
     @State private var isSettingsSheetPresented = false
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @FocusState private var isSearchFieldFocused: Bool
 
     public init(viewModel: AppViewModel = AppViewModel()) {
@@ -13,26 +14,25 @@ public struct MainView: View {
     }
 
     public var body: some View {
-        HStack(spacing: 0) {
-            // Fixed-width sidebar panel — slides in/out via frame width, never reflows toolbar
-            if viewModel.isSidebarVisible {
-                SidebarView(viewModel: viewModel)
-                    .frame(width: 220)
-                    .transition(.move(edge: .leading))
-
-                Divider()
-            }
-
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            SidebarView(viewModel: viewModel)
+                .navigationTitle("Sidebar")
+                .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 340)
+        } detail: {
             VStack(spacing: 0) {
-                // PDF2DjVu Conversion Status Bar (Full Top Banner)
+                // PDF2DjVu Conversion Status Bar (Floating Liquid Glass Banner)
                 if viewModel.isPDFConverting && !viewModel.isPDFConversionMinimized {
                     PDFConversionTopStatusBar(viewModel: viewModel)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 10)
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
 
-                // Expandable Page Note Taking Drawer (Activated & Closed by Top Note Button)
+                // Expandable Page Note Taking Drawer (Floating Liquid Glass Card)
                 if viewModel.isNoteTakingActive {
                     PageNoteTopDrawer(viewModel: viewModel)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 10)
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
 
@@ -67,7 +67,7 @@ public struct MainView: View {
                             )
                         }
 
-                        // Native macOS Preview-style Top-Right Search Bar
+                        // Native macOS Preview-style Top-Right Liquid Glass Search Pill
                         if viewModel.isSearchPopupVisible {
                             NativeSearchPopupBar(viewModel: viewModel, isFocused: $isSearchFieldFocused)
                                 .padding(.top, 12)
@@ -77,7 +77,7 @@ public struct MainView: View {
                         }
                     }
 
-                    // Sleek Floating Canvas Control Pill (Bottom-Center HUD)
+                    // Sleek Floating Liquid Glass Canvas Control Pill (Bottom-Center HUD)
                     if viewModel.engine != nil {
                         CanvasFloatingHUD(viewModel: viewModel)
                             .padding(.bottom, 20)
@@ -92,7 +92,20 @@ public struct MainView: View {
             .animation(.easeInOut(duration: 0.18), value: viewModel.isSearchPopupVisible)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: viewModel.isSidebarVisible)
+        .onAppear {
+            columnVisibility = viewModel.isSidebarVisible ? .all : .detailOnly
+        }
+        .onChange(of: viewModel.isSidebarVisible) { _, visible in
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                columnVisibility = visible ? .all : .detailOnly
+            }
+        }
+        .onChange(of: columnVisibility) { _, newVisibility in
+            let visible = (newVisibility != .detailOnly)
+            if viewModel.isSidebarVisible != visible {
+                viewModel.isSidebarVisible = visible
+            }
+        }
         .toolbar {
             CustomToolbar(
                 viewModel: viewModel,
@@ -238,63 +251,59 @@ public struct MainView: View {
     }
 }
 
-// MARK: - Full Top Status Bar for PDF2DjVu Conversion
+// MARK: - Floating Liquid Glass Status Bar for PDF2DjVu Conversion
 struct PDFConversionTopStatusBar: View {
     @ObservedObject var viewModel: AppViewModel
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                ProgressView(value: viewModel.exportProgress)
-                    .progressViewStyle(.linear)
-                    .frame(maxWidth: 180)
+        HStack(spacing: 12) {
+            ProgressView(value: viewModel.exportProgress)
+                .progressViewStyle(.linear)
+                .frame(maxWidth: 180)
 
-                Text(viewModel.exportStatusText)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(.primary)
-                    .lineLimit(1)
+            Text(viewModel.exportStatusText)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(.primary)
+                .lineLimit(1)
 
-                Text("\(Int(viewModel.exportProgress * 100))%")
-                    .font(.system(size: 13, weight: .bold))
-                    .monospacedDigit()
-                    .foregroundColor(.accentColor)
+            Text("\(Int(viewModel.exportProgress * 100))%")
+                .font(.system(size: 13, weight: .bold))
+                .monospacedDigit()
+                .foregroundColor(.accentColor)
 
-                Spacer()
+            Spacer()
 
-                Button(action: {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        viewModel.togglePDFConversionMinimized()
-                    }
-                }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.down.square.fill")
-                            .font(.system(size: 13))
-                        Text("Run in Background")
-                            .font(.system(size: 12, weight: .medium))
-                    }
-                    .foregroundColor(.secondary)
+            Button(action: {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    viewModel.togglePDFConversionMinimized()
                 }
-                .buttonStyle(.plain)
-
-                Button(action: {
-                    viewModel.cancelPDFConversion()
-                }) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 15))
-                        .foregroundColor(.secondary)
+            }) {
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.down.right.and.arrow.up.left")
+                        .font(.system(size: 12, weight: .medium))
+                    Text("Minimize")
+                        .font(.system(size: 12, weight: .medium))
                 }
-                .buttonStyle(.plain)
+                .foregroundColor(.secondary)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(Color(NSColor.controlBackgroundColor))
+            .buttonStyle(.plain)
 
-            Divider()
+            Button(action: {
+                viewModel.cancelPDFConversion()
+            }) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 15))
+                    .foregroundColor(.secondary)
+            }
+            .buttonStyle(.plain)
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .liquidGlass(in: RoundedRectangle(cornerRadius: 14), interactive: true)
     }
 }
 
-// MARK: - Non-Intrusive Floating Background Task Pill
+// MARK: - Non-Intrusive Floating Liquid Glass Background Task Pill
 struct PDFConversionMinimizedPill: View {
     @ObservedObject var viewModel: AppViewModel
 
@@ -319,17 +328,9 @@ struct PDFConversionMinimizedPill: View {
             }
             .buttonStyle(.plain)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(
-            Capsule()
-                .fill(Color(NSColor.windowBackgroundColor))
-                .shadow(color: .black.opacity(0.2), radius: 6, x: 0, y: 3)
-        )
-        .overlay(
-            Capsule()
-                .stroke(Color.accentColor.opacity(0.3), lineWidth: 1)
-        )
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .liquidGlass(in: Capsule(), interactive: true, tint: Color.accentColor.opacity(0.12))
     }
 }
 
@@ -407,11 +408,10 @@ struct DocumentConversionSheet: View {
                                     }
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 8)
-                                    .background(selectedFormat == fmt ? Color.accentColor.opacity(0.12) : Color(NSColor.controlBackgroundColor))
-                                    .cornerRadius(6)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 6)
-                                            .stroke(selectedFormat == fmt ? Color.accentColor : Color.primary.opacity(0.1), lineWidth: 1)
+                                    .liquidGlass(
+                                        in: RoundedRectangle(cornerRadius: 10),
+                                        interactive: true,
+                                        tint: selectedFormat == fmt ? Color.accentColor.opacity(0.18) : nil
                                     )
                                 }
                                 .buttonStyle(.plain)
@@ -474,15 +474,15 @@ struct DocumentConversionSheet: View {
                     Button("Cancel") {
                         dismiss()
                     }
-                    .buttonStyle(.plain)
+                    .liquidGlassButtonStyle(prominent: false)
 
                     Spacer()
 
                     Button(action: triggerExportPanel) {
-                        Label("Convert & Export...", systemImage: "arrow.up.forward.app")
+                        Label("Export…", systemImage: "square.and.arrow.up")
                             .font(.system(size: 13, weight: .medium))
                     }
-                    .buttonStyle(.borderedProminent)
+                    .liquidGlassButtonStyle(prominent: true)
                     .controlSize(.regular)
                 }
             }
@@ -545,7 +545,7 @@ struct DocumentConversionSheet: View {
     }
 }
 
-// MARK: - Page Note Taking Drawer with Multiple Notes Support
+// MARK: - Floating Liquid Glass Page Note Drawer
 struct PageNoteTopDrawer: View {
     @ObservedObject var viewModel: AppViewModel
     @State private var selectedNoteId: UUID? = nil
@@ -555,96 +555,95 @@ struct PageNoteTopDrawer: View {
     var body: some View {
         let currentNotes = viewModel.getPageNotes(for: viewModel.currentPageIndex)
 
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Image(systemName: "square.and.pencil")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(.accentColor)
-                    Text("Notes for Page \(viewModel.currentPageIndex + 1)")
-                        .font(.system(size: 14, weight: .bold))
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: "pencil.tip.crop.circle")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(.accentColor)
+                Text("Notes for Page \(viewModel.currentPageIndex + 1)")
+                    .font(.system(size: 13, weight: .bold))
 
-                    Spacer()
+                Spacer()
 
-                    // Add New Note for Current Page Button
+                // Add New Note for Current Page Button
+                Button(action: {
+                    let newNote = viewModel.createPageNote(pageIndex: viewModel.currentPageIndex)
+                    selectedNoteId = newNote.id
+                    noteTitle = newNote.title
+                    noteContent = newNote.content
+                }) {
+                    Label("Add Note", systemImage: "plus.circle.fill")
+                        .font(.system(size: 12, weight: .medium))
+                }
+                .buttonStyle(.borderless)
+
+                if let selectedId = selectedNoteId, let note = currentNotes.first(where: { $0.id == selectedId }) {
                     Button(action: {
-                        let newNote = viewModel.createPageNote(pageIndex: viewModel.currentPageIndex)
-                        selectedNoteId = newNote.id
-                        noteTitle = newNote.title
-                        noteContent = newNote.content
+                        viewModel.deletePageNote(note)
+                        loadCurrentNote()
                     }) {
-                        Label("Add Note", systemImage: "plus.circle.fill")
-                            .font(.system(size: 13, weight: .medium))
-                    }
-                    .buttonStyle(.borderless)
-
-                    if let selectedId = selectedNoteId, let note = currentNotes.first(where: { $0.id == selectedId }) {
-                        Button(action: {
-                            viewModel.deletePageNote(note)
-                            loadCurrentNote()
-                        }) {
-                            Image(systemName: "trash")
-                                .font(.system(size: 13))
-                                .foregroundColor(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Delete Note")
-                    }
-
-                    Button(action: {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            viewModel.closeNoteTaking()
-                        }
-                    }) {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 15))
+                        Image(systemName: "trash")
+                            .font(.system(size: 12))
                             .foregroundColor(.secondary)
                     }
                     .buttonStyle(.plain)
-                    .help("Save & Close Note Drawer")
+                    .help("Delete Note")
                 }
 
-                // Picker for Multiple Notes on Same Page
-                if currentNotes.count > 1 {
-                    Picker("Page Notes", selection: Binding(
-                        get: { selectedNoteId ?? currentNotes.first?.id },
-                        set: { newId in
-                            selectedNoteId = newId
-                            if let note = currentNotes.first(where: { $0.id == newId }) {
-                                noteTitle = note.title
-                                noteContent = note.content
-                            }
-                        }
-                    )) {
-                        ForEach(currentNotes) { note in
-                            Text(note.title).tag(Optional(note.id))
+                Button(action: {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        viewModel.closeNoteTaking()
+                    }
+                }) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 15))
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Save & Close Note Drawer")
+            }
+
+            // Picker for Multiple Notes on Same Page
+            if currentNotes.count > 1 {
+                Picker("Page Notes", selection: Binding(
+                    get: { selectedNoteId ?? currentNotes.first?.id },
+                    set: { newId in
+                        selectedNoteId = newId
+                        if let note = currentNotes.first(where: { $0.id == newId }) {
+                            noteTitle = note.title
+                            noteContent = note.content
                         }
                     }
-                    .pickerStyle(.segmented)
-                    .controlSize(.small)
+                )) {
+                    ForEach(currentNotes) { note in
+                        Text(note.title).tag(Optional(note.id))
+                    }
                 }
-
-                HStack(spacing: 10) {
-                    TextField("Note Title...", text: $noteTitle)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 13, weight: .medium))
-                        .frame(width: 200)
-
-                    TextEditor(text: $noteContent)
-                        .font(.system(size: 13))
-                        .frame(height: 60)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6)
-                                .stroke(Color.primary.opacity(0.12), lineWidth: 1)
-                        )
-                }
+                .pickerStyle(.segmented)
+                .controlSize(.small)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(Color(NSColor.controlBackgroundColor))
 
-            Divider()
+            HStack(spacing: 10) {
+                TextField("Note Title...", text: $noteTitle)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 13, weight: .medium))
+                    .frame(width: 200)
+
+                TextEditor(text: $noteContent)
+                    .font(.system(size: 13))
+                    .scrollContentBackground(.hidden)
+                    .padding(4)
+                    .frame(height: 60)
+                    .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8)
+                            .stroke(Color.primary.opacity(0.1), lineWidth: 1)
+                    )
+            }
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .liquidGlass(in: RoundedRectangle(cornerRadius: 14), interactive: true)
         .onAppear {
             loadCurrentNote()
         }
@@ -680,158 +679,153 @@ struct PageNoteTopDrawer: View {
     }
 }
 
-// MARK: - Floating Canvas HUD Control Pill (Bottom-Center)
+// MARK: - Floating Liquid Glass Canvas HUD Control Pill (Bottom-Center)
 struct CanvasFloatingHUD: View {
     @ObservedObject var viewModel: AppViewModel
 
     var body: some View {
-        VStack(spacing: 8) {
-            // Refined Non-Intrusive Export Progress Banner (Centered Above HUD)
-            if viewModel.isExporting || (viewModel.isPDFConverting && viewModel.isPDFConversionMinimized) {
-                HStack(spacing: 10) {
-                    ProgressView(value: viewModel.exportProgress)
-                        .progressViewStyle(.linear)
-                        .frame(width: 130)
+        LiquidGlassContainer(spacing: 10) {
+            VStack(spacing: 8) {
+                // Refined Non-Intrusive Export Progress Banner (Centered Above HUD)
+                if viewModel.isExporting || (viewModel.isPDFConverting && viewModel.isPDFConversionMinimized) {
+                    HStack(spacing: 10) {
+                        ProgressView(value: viewModel.exportProgress)
+                            .progressViewStyle(.linear)
+                            .frame(width: 130)
 
-                    Text("\(viewModel.exportStatusText) (\(Int(viewModel.exportProgress * 100))%)")
-                        .font(.system(size: 11, weight: .semibold))
-                        .monospacedDigit()
-                        .lineLimit(1)
+                        Text("\(viewModel.exportStatusText) (\(Int(viewModel.exportProgress * 100))%)")
+                            .font(.system(size: 11, weight: .semibold))
+                            .monospacedDigit()
+                            .lineLimit(1)
 
-                    Button(action: {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            viewModel.isExportModalPresented = true
+                        Button(action: {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                viewModel.isExportModalPresented = true
+                            }
+                        }) {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(.accentColor)
                         }
-                    }) {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(.accentColor)
+                        .buttonStyle(.plain)
+                        .help("Expand Conversion Dialog")
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .liquidGlass(in: Capsule(), interactive: true, tint: Color.accentColor.opacity(0.12))
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+
+                // Canvas Control Bar (Page Stepper, Zoom, Layout Switcher, Visual Filters)
+                HStack(spacing: 14) {
+                    // Page Navigation Stepper
+                    HStack(spacing: 8) {
+                        Button(action: {
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                viewModel.previousPage(vertical: false)
+                            }
+                        }) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(viewModel.currentPageIndex <= 0)
+
+                        Text("\(viewModel.currentPageIndex + 1) / \(viewModel.totalPages)")
+                            .font(.system(size: 13, weight: .semibold))
+                            .monospacedDigit()
+
+                        Button(action: {
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                viewModel.nextPage(vertical: false)
+                            }
+                        }) {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(viewModel.currentPageIndex >= viewModel.totalPages - 1)
+                    }
+
+                    Divider()
+                        .frame(height: 16)
+
+                    // Zoom Controls (Apple Preview style icons)
+                    HStack(spacing: 8) {
+                        Button(action: { viewModel.zoomOut() }) {
+                            Image(systemName: "minus.magnifyingglass")
+                                .font(.system(size: 13, weight: .medium))
+                        }
+                        .buttonStyle(.plain)
+                        .help("Zoom Out (⌘-)")
+
+                        Text("\(Int(viewModel.zoomScale * 100))%")
+                            .font(.system(size: 13, weight: .semibold))
+                            .monospacedDigit()
+                            .frame(width: 44)
+                            .onTapGesture {
+                                viewModel.setZoomScale(1.0)
+                            }
+                            .help("Actual Size (⌘0)")
+
+                        Button(action: { viewModel.zoomIn() }) {
+                            Image(systemName: "plus.magnifyingglass")
+                                .font(.system(size: 13, weight: .medium))
+                        }
+                        .buttonStyle(.plain)
+                        .help("Zoom In (⌘+)")
+                    }
+
+                    Divider()
+                        .frame(height: 16)
+
+                    // Layout Mode Switcher Segment
+                    HStack(spacing: 8) {
+                        ForEach(ViewLayoutMode.allCases) { mode in
+                            Button(action: { viewModel.layoutMode = mode }) {
+                                Image(systemName: mode.icon)
+                                    .font(.system(size: 13, weight: viewModel.layoutMode == mode ? .semibold : .regular))
+                                    .foregroundColor(viewModel.layoutMode == mode ? .accentColor : .primary)
+                            }
+                            .buttonStyle(.plain)
+                            .help(mode.rawValue)
+                        }
+                    }
+
+                    Divider()
+                        .frame(height: 16)
+
+                    // Visual Settings & Filters Menu
+                    Menu {
+                        Section("DjVu Layer Mode") {
+                            ForEach(LayerMode.allCases) { layer in
+                                Button(action: { viewModel.layerMode = layer }) {
+                                    Label(layer.title, systemImage: layer.icon)
+                                }
+                            }
+                        }
+                        Section("Metal Color Shader") {
+                            ForEach(ColorShaderMode.allCases) { mode in
+                                Button(action: { viewModel.shaderMode = mode }) {
+                                    Label(mode.rawValue, systemImage: mode.icon)
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "slider.horizontal.3")
+                                .font(.system(size: 13, weight: .medium))
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.system(size: 9, weight: .bold))
+                        }
                     }
                     .buttonStyle(.plain)
-                    .help("Expand Conversion Dialog")
+                    .help("Layer & Color Filter Controls")
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
-                .background(.regularMaterial, in: Capsule())
-                .shadow(color: Color.black.opacity(0.18), radius: 6, x: 0, y: 3)
-                .overlay(
-                    Capsule()
-                        .stroke(Color.accentColor.opacity(0.4), lineWidth: 1)
-                )
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+                .liquidGlass(in: Capsule(), interactive: true)
             }
-
-            // Canvas Control Bar (Page Stepper, Zoom, Layout Switcher)
-            HStack(spacing: 14) {
-            // Page Navigation Stepper
-            HStack(spacing: 8) {
-                Button(action: {
-                    withAnimation(.easeInOut(duration: 0.22)) {
-                        viewModel.previousPage(vertical: false)
-                    }
-                }) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 13, weight: .bold))
-                }
-                .buttonStyle(.plain)
-                .disabled(viewModel.currentPageIndex <= 0)
-
-                Text("\(viewModel.currentPageIndex + 1) / \(viewModel.totalPages)")
-                    .font(.system(size: 13, weight: .semibold))
-                    .monospacedDigit()
-
-                Button(action: {
-                    withAnimation(.easeInOut(duration: 0.22)) {
-                        viewModel.nextPage(vertical: false)
-                    }
-                }) {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .bold))
-                }
-                .buttonStyle(.plain)
-                .disabled(viewModel.currentPageIndex >= viewModel.totalPages - 1)
-            }
-
-            Divider()
-                .frame(height: 16)
-
-            // Zoom Controls
-            HStack(spacing: 8) {
-                Button(action: { viewModel.zoomOut() }) {
-                    Image(systemName: "minus")
-                        .font(.system(size: 13, weight: .bold))
-                }
-                .buttonStyle(.plain)
-
-                Text("\(Int(viewModel.zoomScale * 100))%")
-                    .font(.system(size: 13, weight: .semibold))
-                    .monospacedDigit()
-                    .frame(width: 44)
-                    .onTapGesture {
-                        viewModel.setZoomScale(1.0)
-                    }
-
-                Button(action: { viewModel.zoomIn() }) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 13, weight: .bold))
-                }
-                .buttonStyle(.plain)
-            }
-
-            Divider()
-                .frame(height: 16)
-
-            // Layout Mode Switcher Segment
-            HStack(spacing: 6) {
-                ForEach(ViewLayoutMode.allCases) { mode in
-                    Button(action: { viewModel.layoutMode = mode }) {
-                        Image(systemName: mode.icon)
-                            .font(.system(size: 13, weight: viewModel.layoutMode == mode ? .bold : .regular))
-                            .foregroundColor(viewModel.layoutMode == mode ? .accentColor : .primary)
-                    }
-                    .buttonStyle(.plain)
-                    .help(mode.rawValue)
-                }
-            }
-
-            Divider()
-                .frame(height: 16)
-
-            // Visual Settings & Filters Menu
-            Menu {
-                Section("DjVu Layer Mode") {
-                    ForEach(LayerMode.allCases) { layer in
-                        Button(action: { viewModel.layerMode = layer }) {
-                            Label(layer.title, systemImage: layer.icon)
-                        }
-                    }
-                }
-                Section("Metal Color Shader") {
-                    ForEach(ColorShaderMode.allCases) { mode in
-                        Button(action: { viewModel.shaderMode = mode }) {
-                            Label(mode.rawValue, systemImage: mode.icon)
-                        }
-                    }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "paintpalette.fill")
-                        .font(.system(size: 13))
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 9, weight: .bold))
-                }
-            }
-            .buttonStyle(.plain)
-            .help("Layer & Color Filter Controls")
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 9)
-        .background(.regularMaterial, in: Capsule())
-        .shadow(color: Color.black.opacity(0.22), radius: 10, x: 0, y: 5)
-        .overlay(
-            Capsule()
-                .stroke(Color.primary.opacity(0.12), lineWidth: 1)
-        )
         }
     }
 }
@@ -854,6 +848,10 @@ struct NativeSearchPopupBar: View {
                 .focused(isFocused)
                 .onSubmit {
                     viewModel.nextSearchMatch()
+                }
+                .onExitCommand {
+                    isFocused.wrappedValue = false
+                    viewModel.dismissSearchPopup()
                 }
 
             if !viewModel.searchResults.isEmpty {
@@ -887,6 +885,7 @@ struct NativeSearchPopupBar: View {
             }
 
             Button(action: {
+                isFocused.wrappedValue = false
                 viewModel.dismissSearchPopup()
             }) {
                 Image(systemName: "xmark.circle.fill")
@@ -895,14 +894,14 @@ struct NativeSearchPopupBar: View {
             }
             .buttonStyle(.plain)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-        .shadow(color: Color.black.opacity(0.18), radius: 6, x: 0, y: 3)
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.primary.opacity(0.12), lineWidth: 1)
-        )
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .liquidGlass(in: Capsule(), interactive: true)
+        .onKeyPress(.escape) {
+            isFocused.wrappedValue = false
+            viewModel.dismissSearchPopup()
+            return .handled
+        }
         .onAppear {
             isFocused.wrappedValue = true
         }
@@ -947,7 +946,7 @@ struct SettingsView: View {
             Button("Done") {
                 dismiss()
             }
-            .buttonStyle(.borderedProminent)
+            .liquidGlassButtonStyle(prominent: true)
             .controlSize(.large)
             .keyboardShortcut(.defaultAction)
         }
@@ -981,21 +980,21 @@ struct EmptyStateView: View {
 
             HStack(spacing: 14) {
                 Button(action: onOpen) {
-                    Label("Open DjVu File...", systemImage: "arrow.up.doc.fill")
+                    Label("Open DjVu File…", systemImage: "folder")
                         .font(.title3)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
                 }
-                .buttonStyle(.borderedProminent)
+                .liquidGlassButtonStyle(prominent: true)
                 .controlSize(.large)
 
                 Button(action: onConvertPDF) {
-                    Label("Convert PDF to DjVu...", systemImage: "arrow.triangle.2.circlepath.doc.on.clipboard")
+                    Label("Convert PDF to DjVu…", systemImage: "doc.badge.gearshape")
                         .font(.title3)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
                 }
-                .buttonStyle(.bordered)
+                .liquidGlassButtonStyle(prominent: false)
                 .controlSize(.large)
             }
 
@@ -1012,7 +1011,7 @@ struct EmptyStateView: View {
                             .foregroundColor(.secondary)
                     }
 
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 6) {
                         ForEach(recentFiles, id: \.self) { url in
                             HStack(spacing: 10) {
                                 Image(systemName: "doc.fill")
@@ -1026,11 +1025,10 @@ struct EmptyStateView: View {
                                     .lineLimit(1)
                                     .truncationMode(.head)
                             }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(Color(NSColor.controlBackgroundColor))
-                            .cornerRadius(6)
-                            .contentShape(Rectangle())
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .liquidGlass(in: RoundedRectangle(cornerRadius: 10), interactive: true)
+                            .contentShape(RoundedRectangle(cornerRadius: 10))
                             .onTapGesture {
                                 onOpenRecent(url)
                             }
@@ -1046,7 +1044,7 @@ struct EmptyStateView: View {
                 .foregroundColor(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(NSColor.underPageBackgroundColor))
+        .background(.background)
     }
 }
 
@@ -1057,49 +1055,54 @@ struct CustomToolbar: ToolbarContent {
     let onOpenExportModal: () -> Void
 
     var body: some ToolbarContent {
+        // NavigationSplitView automatically provides the native Liquid Glass sidebar toggle on the left
         ToolbarItemGroup(placement: .navigation) {
-            // Fixed sidebar toggle — always present, never shifts
-            Button(action: {
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                    viewModel.isSidebarVisible.toggle()
-                }
-            }) {
-                Image(systemName: "sidebar.left")
-                    .font(.system(size: 15, weight: .medium))
-                    .symbolVariant(viewModel.isSidebarVisible ? .fill : .none)
-            }
-            .help("Toggle Sidebar (Cmd+Shift+S)")
-
             Button(action: onOpenDocument) {
-                Image(systemName: "folder")
-                    .font(.system(size: 15, weight: .medium))
+                Label("Open", systemImage: "folder")
             }
-            .help("Open DjVu File (Cmd+O)")
+            .help("Open DjVu File (⌘O)")
         }
 
-        ToolbarItemGroup(placement: .primaryAction) {
-            if viewModel.engine != nil {
-                // Top Bar: Bookmark Button
-                Button(action: { viewModel.toggleBookmarkCurrentPage() }) {
-                    Image(systemName: viewModel.isPageBookmarked(viewModel.currentPageIndex) ? "bookmark.fill" : "bookmark")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundColor(viewModel.isPageBookmarked(viewModel.currentPageIndex) ? .red : .primary)
+        if viewModel.engine != nil {
+            // Zoom Group (exact Apple Preview icons)
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button(action: { viewModel.zoomOut() }) {
+                    Label("Zoom Out", systemImage: "minus.magnifyingglass")
                 }
-                .help("Bookmark Current Page (Cmd+D)")
+                .help("Zoom Out (⌘-)")
 
-                // Top Bar: Note Taking Activation Button (Toggles Drawer On/Off)
+                Button(action: { viewModel.zoomIn() }) {
+                    Label("Zoom In", systemImage: "plus.magnifyingglass")
+                }
+                .help("Zoom In (⌘+)")
+            }
+
+            if #available(macOS 26.0, *) {
+                ToolbarSpacer(.fixed)
+            }
+
+            // Annotation, Bookmark & Search Group (exact Apple Preview icons)
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button(action: { viewModel.toggleBookmarkCurrentPage() }) {
+                    Label(
+                        "Bookmark",
+                        systemImage: viewModel.isPageBookmarked(viewModel.currentPageIndex) ? "bookmark.fill" : "bookmark"
+                    )
+                    .foregroundColor(viewModel.isPageBookmarked(viewModel.currentPageIndex) ? .red : .primary)
+                }
+                .help("Bookmark Current Page (⌘D)")
+
                 Button(action: {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         viewModel.toggleNoteTaking()
                     }
                 }) {
-                    Image(systemName: "square.and.pencil")
-                        .font(.system(size: 15, weight: .medium))
+                    Label("Markup & Notes", systemImage: "pencil.tip.crop.circle")
+                        .symbolVariant(viewModel.isNoteTakingActive ? .fill : .none)
                         .foregroundColor(viewModel.isNoteTakingActive ? .accentColor : .primary)
                 }
-                .help("Toggle Page Note Drawer (Cmd+Shift+N)")
+                .help("Toggle Page Note Drawer (⇧⌘N)")
 
-                // Top Bar: Search Button
                 Button(action: {
                     withAnimation(.easeInOut(duration: 0.18)) {
                         if viewModel.isSearchPopupVisible {
@@ -1109,24 +1112,26 @@ struct CustomToolbar: ToolbarContent {
                         }
                     }
                 }) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 15, weight: .medium))
+                    Label("Search", systemImage: "magnifyingglass")
                 }
-                .help("Search Document (Cmd+F)")
+                .help("Search Document (⌘F)")
+            }
 
-                // Top Bar: Convert & Export Document Modal Button
+            if #available(macOS 26.0, *) {
+                ToolbarSpacer(.fixed)
+            }
+
+            // Share / Export & Preferences Group (exact Apple Preview icons)
+            ToolbarItemGroup(placement: .primaryAction) {
                 Button(action: onOpenExportModal) {
-                    Image(systemName: "square.and.arrow.up.on.square")
-                        .font(.system(size: 15, weight: .medium))
+                    Label("Export", systemImage: "square.and.arrow.up")
                 }
-                .help("Convert & Export Document (Cmd+Shift+E)")
+                .help("Convert & Export Document (⇧⌘E)")
 
-                // Settings Button
                 Button(action: onOpenSettings) {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 14))
+                    Label("Preferences", systemImage: "gearshape")
                 }
-                .help("Preferences (Cmd+,)")
+                .help("Preferences (⌘,)")
             }
         }
     }

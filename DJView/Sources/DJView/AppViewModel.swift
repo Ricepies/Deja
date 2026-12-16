@@ -16,8 +16,8 @@ public enum SidebarTab: String, CaseIterable, Identifiable {
     public var icon: String {
         switch self {
         case .thumbnails: return "square.grid.2x2"
-        case .toc: return "list.bullet.indent"
-        case .bookmarks: return "bookmark.fill"
+        case .toc: return "list.bullet"
+        case .bookmarks: return "bookmark"
         case .search: return "magnifyingglass"
         }
     }
@@ -53,9 +53,9 @@ public enum ExportDocumentFormat: String, CaseIterable, Identifiable {
         switch self {
         case .pdf: return "doc.richtext"
         case .epub: return "book.closed"
-        case .cbz: return "archivebox"
-        case .tiff: return "photo.on.rectangle"
-        case .pngFolder: return "folder.badge.gearshape"
+        case .cbz: return "doc.zipper"
+        case .tiff: return "photo.on.rectangle.angled"
+        case .pngFolder: return "folder"
         }
     }
 }

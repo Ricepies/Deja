@@ -14,17 +14,17 @@ typedef struct DjVuDocContext DjVuDocContext;
  * Open a DjVu document from a file path.
  * Returns NULL on failure.
  */
-DjVuDocContext* djvu_doc_open(const char* path);
+DjVuDocContext* djvu_bridge_doc_open(const char* path);
 
 /**
  * Free a DjVu document handle.
  */
-void djvu_doc_free(DjVuDocContext* ctx);
+void djvu_bridge_doc_free(DjVuDocContext* ctx);
 
 /**
  * Get total number of pages in document.
  */
-uint32_t djvu_doc_page_count(DjVuDocContext* ctx);
+uint32_t djvu_bridge_doc_page_count(DjVuDocContext* ctx);
 
 /**
  * Get width, height (in pixels) and DPI of specified 0-based page.

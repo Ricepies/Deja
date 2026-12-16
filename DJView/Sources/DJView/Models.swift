@@ -164,10 +164,10 @@ public enum LayerMode: Int, CaseIterable, Identifiable {
 
     public var icon: String {
         switch self {
-        case .composite: return "photo.on.rectangle"
+        case .composite: return "square.3.layers.3d"
         case .background: return "photo"
-        case .foreground: return "paintpalette"
-        case .mask: return "doc.text"
+        case .foreground: return "paintbrush.pointed"
+        case .mask: return "doc.plaintext"
         }
     }
 }
@@ -186,8 +186,8 @@ public enum ColorShaderMode: String, CaseIterable, Identifiable {
         case .normal: return "sun.max"
         case .invert: return "moon.stars"
         case .sepia: return "book"
-        case .grayscale: return "circle.righthalf.filled"
-        case .highContrast: return "slider.vertical.3"
+        case .grayscale: return "circle.lefthalf.filled"
+        case .highContrast: return "slider.horizontal.3"
         }
     }
 }
@@ -201,9 +201,9 @@ public enum ViewLayoutMode: String, CaseIterable, Identifiable {
 
     public var icon: String {
         switch self {
-        case .continuous: return "scroll"
+        case .continuous: return "rectangle.stack"
         case .singlePage: return "doc"
-        case .manga: return "book.closed"
+        case .manga: return "book.pages"
         }
     }
 }
